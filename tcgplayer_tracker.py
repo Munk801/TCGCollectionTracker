@@ -1,11 +1,13 @@
 
 import argparse
 import os
+import random
 import re
 import sys
 import time
 
 import gspread
+from gspread.exceptions import APIError
 from oauth2client.service_account import ServiceAccountCredentials
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -32,6 +34,9 @@ SHEETS_SCOPE = [
 
 BASE_SITE = "https://www.tcgplayer.com/product/"
 PRODUCT_ID_REGEX = r"product/(\d+)"
+
+def random_delay(min_seconds=1, max_seconds=3):
+    time.sleep(random.uniform(min_seconds, max_seconds))
 
 class BaseSheetDependencyInjectionManager(object):
 
@@ -105,6 +110,41 @@ class TCGPlayerSheetManager(BaseSheetDependencyInjectionManager):
         "Condition": "Near Mint",
     }
     COLUMN_OFFSET = 1  # Offset for the column index since gspread is 1-indexed
+
+    def protect_sheet_during_update(self, sheet, range_to_protect='A:Z'):
+        """
+        Protect a range during updates
+        
+        Args:
+            sheet: gspread worksheet object
+            range_to_protect: Range to protect (e.g., 'A:Z' for all columns)
+        """
+        try:
+            # Add protection
+            protection_id = sheet.add_protected_range(
+                range_to_protect,
+                [
+                    'main-614@tcgplayertracker.iam.gserviceaccount.com',
+                    'munk801@gmail.com',
+                ],
+                description="Automated update in progress - DO NOT EDIT",
+                warning_only=True# Set to True for warning instead of blocking
+            )
+            print("Adding protection with ID: {}".format(protection_id))
+            return protection_id
+        except APIError as e:
+            print(f"Failed to add protection: {e}")
+            return None
+
+    def remove_protection(self):
+        """Remove protection after update is complete"""
+        try:
+            protected_ranges = self.sheet.spreadsheet.list_protected_ranges(self.sheet.id)
+            for protected_range in protected_ranges:
+                self.sheet.delete_protected_range(protected_range['protectedRangeId'])
+            print("Protection removed successfully")
+        except APIError as e:
+            print(f"Failed to remove protection: {e}")
 
     def getTCGLinkColumn(self, record):
         """(int): Returns the index for the column for where to update the TCG link"""
@@ -216,6 +256,10 @@ class TCGPlayerSheetManager(BaseSheetDependencyInjectionManager):
         return int(record["Number"])
 
     def getTotalValue(self, price, record):
+        quantity = self.getQuantity(record)
+        # For now, if the quantity is not set, we will assume it is 1
+        if not quantity:
+            quantity = 1
         return "${:.2f}".format(price * self.getQuantity(record))
 
     def hasPricingElement(self, driver):
@@ -269,9 +313,11 @@ class TCGPlayerSheetManager(BaseSheetDependencyInjectionManager):
             print("Batch Updating with requests: {}".format(requests))
             self.sheet.batch_update(requests, value_input_option='USER_ENTERED')
 
-    def updatePricing(self, driver, start_row=None):
+    def updatePricing(self, driver, start_row=None, end_row=None):
         print("Getting all records")
         records = self.sheet.get_all_records()
+        # Add protection to the sheet during updates
+        # protection_id = self.protect_sheet_during_update(self.sheet)
         # print("Records: {}".format(records))
         for (i, record) in enumerate(records):
             # Skip the first record
@@ -294,7 +340,7 @@ class TCGPlayerSheetManager(BaseSheetDependencyInjectionManager):
                 self.loadUrlWithAdditionalQueryParams(driver, link)
 
             # Have the web driver wait until it loads the title
-            element = WebDriverWait(driver, 20).until(
+            element = WebDriverWait(driver, 30).until(
                 EC.all_of(
                     EC.presence_of_all_elements_located((By.CLASS_NAME, "price-points__upper__price"))
                     # EC.presence_of_element_located((By.CLASS_NAME, "product-details__price-guide")), 
@@ -323,6 +369,7 @@ class TCGPlayerSheetManager(BaseSheetDependencyInjectionManager):
             # print("Set Name: {}".format(set_name))
 
             price = self.getPricing(driver)
+            priceFloat = 0.0
             # If there are no sold price, set price to nothing
             if price != '-':
                 priceFloat = float(price.replace("$", "").replace(",", ""))
@@ -351,6 +398,16 @@ class TCGPlayerSheetManager(BaseSheetDependencyInjectionManager):
                 print("Recreating web driver")
                 driver = create_web_driver()
 
+            if end_row and row >= end_row:
+                print("Reached end row {}. Stopping processing.".format(end_row))
+                break
+
+        print("Removing protection from the sheet")
+        # Remove protection after updates
+        # if protection_id:
+        #     self.remove_all_protection()
+        print("Finished processing all records.")
+
         # Quit the driver after all records are processed
         driver.quit()
 
@@ -364,13 +421,20 @@ def create_web_driver():
     firefox_options.add_argument("--width=1920")
     firefox_options.add_argument("--height=1080")
  
-    driver = webdriver.Firefox(options=firefox_options)
+    from selenium.webdriver.firefox.service import Service as FirefoxService
+    from webdriver_manager.firefox import GeckoDriverManager
+
+    service = FirefoxService(GeckoDriverManager().install())
+    driver = webdriver.Firefox(service=service, options=firefox_options)
+    # Add a dela to avoid being blocked from the site
+    random_delay(min_seconds=1, max_seconds=4)
+
     return driver
 
 def update_sheet(sheet, row, col, val):
     sheet.update_cell(row, col, val)
 
-def update_sheet_records(start_row=None):
+def update_sheet_records(start_row=None, end_row=None):
     """Iterates through the records finding any shoes we have and will retrieve
     the pricing from stock X to update.
 
@@ -383,7 +447,7 @@ def update_sheet_records(start_row=None):
     manager = TCGPlayerSheetManager.shared_instance()
     manager.load()
     # sheet = manager.sheet
-    manager.updatePricing(driver, start_row=start_row)
+    manager.updatePricing(driver, start_row=start_row, end_row=end_row)
 
 def launch_ui():
     """Launches the UI for the script."""
@@ -411,6 +475,13 @@ def main():
     )
 
     parser.add_argument(
+        '--end-row', 
+        type=int, 
+        default=None, 
+        help='Row number to end processing at (default: 1)'
+    )
+
+    parser.add_argument(
         '--launch-ui',
         action='store_true',
         help='Launch the UI for the script (default: False)',
@@ -422,7 +493,7 @@ def main():
         launch_ui()
         return
 
-    update_sheet_records(start_row=args.start_row)
+    update_sheet_records(start_row=args.start_row, end_row=args.end_row)
 
 if __name__ == "__main__":
     main()
