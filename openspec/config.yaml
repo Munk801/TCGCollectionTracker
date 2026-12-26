@@ -1,13 +1,17 @@
 schema: spec-driven
+skillsScope: project
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
 # Keep general project documentation and discoverable codebase facts out.
 # Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  This project is meant to be used for learning as well as having the 
+  benefit of providing a real use for selling collectibles and TCG products
+  through various platforms.  The goal is for personal use and learning but 
+  also keeping in mind the potential for open sourcing the project for others
+  in the future.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
@@ -23,10 +27,11 @@ schema: spec-driven
 # Add advisory guidance for how apply and archive work should be conducted.
 # This is separate from artifact rules above.
 # Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
+operations:
+  apply:
+    guidance:
+      - Keep test summaries concise
+      - Stop after each task group for review and approval.
 #     archive:
 #       guidance:
 #         - Summarize the archive outcome before finishing

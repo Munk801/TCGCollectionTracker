@@ -1,0 +1,10 @@
+Number,TCG Product ID,Game,TCG Link,Series,Product Name,Bin Number,Print Run,Status,Sold total price ,Current Price (per unit),Total Value
+5,10001,Demo,https://example.invalid/product/10001,Set A,Sample card,Bin 1,First,eBay,,$2.00,$10.00
+1,10001,Demo,,Set A,Sample card,Bin 2,,HOLD,,-,$0.00
+0,,Demo,,,Sample box,,,OPENED,,$0.00,$0.00
+1,10002,Demo,https://example.invalid/product/10002,,,Bin 2,,Listed,,"$1,234.50","$1,000.00"
+abc,,Demo,,,Sample pack,,,SOLD,,,
+,,,,,,,,,,,
+,,N/A,,,,N/A,,N/A,$0.00,,
+,,Demo,,,Incomplete item,,,,,,
+1,,Demo,,,Other card,,,N/A,,2.25,2.25
